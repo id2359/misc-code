@@ -1,0 +1,25 @@
+data;
+set REGIONS := NSW VIC;
+set BANDS := 1 2;
+set LINKS := VIC_NSW;
+param demand := NSW 820  VIC 350;
+param: UNITS: region avail init ramp raise_max raise_price :=
+  COAL   NSW  500 480  20   30   5
+  GAS    NSW  400 200  60  200   8
+  WIND   VIC  400 380 400    0   0
+  HYDRO  VIC  300 100 150  200   3
+  BATT   VIC  150   0 150  150   1 ;
+param band_mw:    1    2 :=
+  COAL          300  200
+  GAS           150  250
+  WIND          400    0
+  HYDRO         100  200
+  BATT           50  100 ;
+param band_price: 1    2 :=
+  COAL           20   45
+  GAS            90  140
+  WIND            0    0
+  HYDRO          60  110
+  BATT          120  300 ;
+param: from_r to_r limit := VIC_NSW VIC NSW 200 ;
+end;
