@@ -1,0 +1,69 @@
+# One 5-minute interval: energy + contingency raise, co-optimised.
+set REGIONS;
+set UNITS;
+set BANDS;
+set LINKS;                               # interconnectors
+
+param demand{REGIONS} >= 0;
+param region{UNITS} symbolic in REGIONS;
+param avail{UNITS} >= 0;                 # MW available now
+param init{UNITS} >= 0;                  # MW at start of interval (telemetry)
+param ramp{UNITS} >= 0;                  # MW per 5 min, up or down
+param raise_max{UNITS} >= 0;             # MW raise capability
+param raise_price{UNITS} >= 0;           # $/MW
+param band_mw{UNITS, BANDS} >= 0;
+param band_price{UNITS, BANDS};          # $/MWh, non-decreasing by band
+param from_r{LINKS} symbolic in REGIONS;
+param to_r{LINKS} symbolic in REGIONS;
+param limit{LINKS} >= 0;
+
+# Violation prices: must exceed any bid; ordering = what breaks first.
+param VP_BALANCE := 1000000;
+param VP_RAMP    :=  500000;
+param VP_RAISE   :=  100000;
+
+var x{u in UNITS, b in BANDS} >= 0, <= band_mw[u,b];
+var gen{UNITS} >= 0;
+var raise{u in UNITS} >= 0, <= raise_max[u];
+var flow{l in LINKS} >= -limit[l], <= limit[l];
+var short{REGIONS} >= 0;                 # unserved energy
+var spill{REGIONS} >= 0;                 # excess energy
+var v_ramp{UNITS} >= 0;
+var v_raise >= 0;
+
+minimize cost:
+    sum{u in UNITS, b in BANDS} band_price[u,b] * x[u,b]
+  + sum{u in UNITS} raise_price[u] * raise[u]
+  + VP_BALANCE * sum{r in REGIONS} (short[r] + spill[r])
+  + VP_RAMP * sum{u in UNITS} v_ramp[u]
+  + VP_RAISE * v_raise;
+
+s.t. total{u in UNITS}: gen[u] = sum{b in BANDS} x[u,b];
+
+s.t. balance{r in REGIONS}:
+    sum{u in UNITS: region[u] = r} gen[u]
+  + sum{l in LINKS: to_r[l] = r} flow[l]
+  - sum{l in LINKS: from_r[l] = r} flow[l]
+  + short[r] - spill[r] = demand[r];
+
+s.t. ramp_up{u in UNITS}: gen[u] - v_ramp[u] <= init[u] + ramp[u];
+s.t. ramp_dn{u in UNITS}: gen[u] + v_ramp[u] >= init[u] - ramp[u];
+
+# Headroom is shared: this constraint is the co-optimisation.
+s.t. headroom{u in UNITS}: gen[u] + raise[u] <= avail[u];
+
+# Survive losing any one unit using raise from the others.
+s.t. n_minus_1{u in UNITS}:
+    sum{k in UNITS: k <> u} raise[k] + v_raise >= gen[u];
+
+solve;
+
+printf "\n%-8s %8s %8s\n", "unit", "MW", "raise";
+printf{u in UNITS} "%-8s %8.1f %8.1f\n", u, gen[u], raise[u];
+printf "\n%-8s %8s\n", "region", "$/MWh";
+printf{r in REGIONS} "%-8s %8.2f\n", r, balance[r].dual;
+printf{l in LINKS} "\nflow %s: %.1f MW (limit %.0f)\n", l, flow[l], limit[l];
+printf "violations: short %.1f spill %.1f ramp %.1f raise %.1f\n",
+  sum{r in REGIONS} short[r], sum{r in REGIONS} spill[r],
+  sum{u in UNITS} v_ramp[u], v_raise;
+end;
